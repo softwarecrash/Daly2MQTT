@@ -197,16 +197,19 @@ void onEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventType 
   case WS_EVT_PING:
       break;
   case WS_EVT_DISCONNECT:
-    wsClient = nullptr;
-    ws.cleanupClients();
+    // Since ESPAsyncWebServer 3.x this event is fired from ~AsyncWebSocketClient(), i.e. while
+    // cleanupClients() is already erasing the client from the list. Calling cleanupClients() again
+    // here erases from the same list recursively and corrupts the heap. Clean up only in loop().
+    if (client == wsClient)
+      wsClient = nullptr;
     break;
   case WS_EVT_DATA:
     handleWebSocketMessage(arg, data, len);
     break;
   case WS_EVT_PONG:
   case WS_EVT_ERROR:
-    wsClient = nullptr;
-    ws.cleanupClients();
+    if (client == wsClient)
+      wsClient = nullptr;
     break;
   }
 }
