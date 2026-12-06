@@ -88,6 +88,29 @@ void saveConfigCallback()
   shouldSaveConfig = true;
 }
 
+// makeBuffer(len) allocates exactly len bytes (a std::vector since the switch to
+// mathieucarbou/ESPAsyncWebServer), so serializeJson() must not append the terminating
+// null byte - it would be written one byte past the buffer into the heap.
+struct FixedJsonWriter
+{
+  uint8_t *p;
+  size_t n, i;
+  size_t write(uint8_t c)
+  {
+    if (i >= n)
+      return 0;
+    p[i++] = c;
+    return 1;
+  }
+  size_t write(const uint8_t *s, size_t l)
+  {
+    size_t k = 0;
+    while (k < l && write(s[k]))
+      k++;
+    return k;
+  }
+};
+
 void notifyClients()
 {
   if (wsClient != nullptr && wsClient->canSend() && !webSocketAction)
@@ -96,7 +119,8 @@ void notifyClients()
     AsyncWebSocketMessageBuffer *buffer = ws.makeBuffer(len);
     if (buffer)
     {
-      serializeJson(bmsJson, (char *)buffer->get(), len + 1);
+      FixedJsonWriter w{buffer->get(), len, 0};
+      serializeJson(bmsJson, w);
       wsClient->text(buffer);
     }
     writeLog("<WEBS> Data sent to WebSocket");
