@@ -41,7 +41,6 @@ unsigned long mqtttimer = 0;
 unsigned long RestartTimer = 0;
 AsyncWebServer server(80);
 AsyncWebSocket ws("/ws");
-AsyncWebSocketClient *wsClient;
 DNSServer dns;
 WebSerial webSerial;
 #ifndef DALY_SERIAL_H
@@ -88,42 +87,19 @@ void saveConfigCallback()
   shouldSaveConfig = true;
 }
 
-// makeBuffer(len) allocates exactly len bytes (a std::vector since the switch to
-// mathieucarbou/ESPAsyncWebServer), so serializeJson() must not append the terminating
-// null byte - it would be written one byte past the buffer into the heap.
-struct FixedJsonWriter
-{
-  uint8_t *p;
-  size_t n, i;
-  size_t write(uint8_t c)
-  {
-    if (i >= n)
-      return 0;
-    p[i++] = c;
-    return 1;
-  }
-  size_t write(const uint8_t *s, size_t l)
-  {
-    size_t k = 0;
-    while (k < l && write(s[k]))
-      k++;
-    return k;
-  }
-};
-
 void notifyClients()
 {
-  if (wsClient != nullptr && wsClient->canSend() && !webSocketAction)
+  if (!webSocketAction && ws.count() > 0)
   {
     size_t len = measureJson(bmsJson);
     AsyncWebSocketMessageBuffer *buffer = ws.makeBuffer(len);
     if (buffer)
     {
-      FixedJsonWriter w{buffer->get(), len, 0};
-      serializeJson(bmsJson, w);
-      wsClient->text(buffer);
+      // ArduinoJson only appends a terminator if there is space after the payload.
+      serializeJson(bmsJson, reinterpret_cast<char *>(buffer->get()), len);
+      if (ws.textAll(buffer) != AsyncWebSocket::DISCARDED)
+        writeLog("<WEBS> Data sent to WebSocket");
     }
-    writeLog("<WEBS> Data sent to WebSocket");
   }
   webSocketAction = false;
 }
@@ -189,27 +165,18 @@ void onEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventType 
   switch (type)
   {
   case WS_EVT_CONNECT:
-    wsClient = client;
     getJsonDevice();
     getJsonData();
     notifyClients();
     break;
-  case WS_EVT_PING:
-      break;
-  case WS_EVT_DISCONNECT:
-    // Since ESPAsyncWebServer 3.x this event is fired from ~AsyncWebSocketClient(), i.e. while
-    // cleanupClients() is already erasing the client from the list. Calling cleanupClients() again
-    // here erases from the same list recursively and corrupts the heap. Clean up only in loop().
-    if (client == wsClient)
-      wsClient = nullptr;
-    break;
   case WS_EVT_DATA:
     handleWebSocketMessage(arg, data, len);
     break;
+  case WS_EVT_PING:
   case WS_EVT_PONG:
+  case WS_EVT_DISCONNECT:
   case WS_EVT_ERROR:
-    if (client == wsClient)
-      wsClient = nullptr;
+    // Only clean up in loop(). Disconnect events can fire during client destruction.
     break;
   }
 }
@@ -744,10 +711,7 @@ void prozessData()
     tempSens.requestTemperature();
     getJsonDevice();
     getJsonData();
-    if (wsClient != nullptr && wsClient->canSend())
-    {
-      notifyClients();
-    }
+    notifyClients();
     if (millis() - mqtttimer > (_settings.data.mqttRefresh * 1000) || mqtttimer == 0)
     {
       sendtoMQTT();
