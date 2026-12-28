@@ -24,18 +24,17 @@
         window.dotsGoingUp = false;
     }, 100);
 
-    setTimeout(startCheck, 2000);
-
-    function startCheck() {
-      setInterval(serverReachable, 1000);
-    }
+    // Poll the small /livejson endpoint one request at a time (with a timeout) instead of
+    // requesting the full main page every second without waiting for the previous request.
+    setTimeout(serverReachable, 3000);
 
     function serverReachable() {
-      $.get("/").done(function () {
+      $.ajax({ url: "/livejson", timeout: 3000, cache: false }).done(function () {
         window.location = "/";
         console.log("success");
       }).fail(function () {
         console.log("failed.");
+        setTimeout(serverReachable, 2000);
       });
     }
 

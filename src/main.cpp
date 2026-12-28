@@ -41,7 +41,6 @@ unsigned long mqtttimer = 0;
 unsigned long RestartTimer = 0;
 AsyncWebServer server(80);
 AsyncWebSocket ws("/ws");
-AsyncWebSocketClient *wsClient;
 DNSServer dns;
 WebSerial webSerial;
 #ifndef DALY_SERIAL_H
@@ -90,16 +89,17 @@ void saveConfigCallback()
 
 void notifyClients()
 {
-  if (wsClient != nullptr && wsClient->canSend() && !webSocketAction)
+  if (!webSocketAction && ws.count() > 0)
   {
     size_t len = measureJson(bmsJson);
     AsyncWebSocketMessageBuffer *buffer = ws.makeBuffer(len);
     if (buffer)
     {
-      serializeJson(bmsJson, (char *)buffer->get(), len + 1);
-      wsClient->text(buffer);
+      // ArduinoJson only appends a terminator if there is space after the payload.
+      serializeJson(bmsJson, reinterpret_cast<char *>(buffer->get()), len);
+      if (ws.textAll(buffer) != AsyncWebSocket::DISCARDED)
+        writeLog("<WEBS> Data sent to WebSocket");
     }
-    writeLog("<WEBS> Data sent to WebSocket");
   }
   webSocketAction = false;
 }
@@ -165,24 +165,18 @@ void onEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventType 
   switch (type)
   {
   case WS_EVT_CONNECT:
-    wsClient = client;
     getJsonDevice();
     getJsonData();
     notifyClients();
     break;
-  case WS_EVT_PING:
-      break;
-  case WS_EVT_DISCONNECT:
-    wsClient = nullptr;
-    ws.cleanupClients();
-    break;
   case WS_EVT_DATA:
     handleWebSocketMessage(arg, data, len);
     break;
+  case WS_EVT_PING:
   case WS_EVT_PONG:
+  case WS_EVT_DISCONNECT:
   case WS_EVT_ERROR:
-    wsClient = nullptr;
-    ws.cleanupClients();
+    // Only clean up in loop(). Disconnect events can fire during client destruction.
     break;
   }
 }
@@ -717,10 +711,7 @@ void prozessData()
     tempSens.requestTemperature();
     getJsonDevice();
     getJsonData();
-    if (wsClient != nullptr && wsClient->canSend())
-    {
-      notifyClients();
-    }
+    notifyClients();
     if (millis() - mqtttimer > (_settings.data.mqttRefresh * 1000) || mqtttimer == 0)
     {
       sendtoMQTT();
