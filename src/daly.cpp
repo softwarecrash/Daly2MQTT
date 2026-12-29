@@ -37,7 +37,7 @@ bool DalyBms::Init()
 
 bool DalyBms::loop()
 {
-    if (millis() - previousTime >= DELAYTINME)
+    if (millis() - previousTime >= DALY_POLL_MS)
     {
         switch (requestCounter)
         {
@@ -160,9 +160,9 @@ bool DalyBms::getPackVoltageThreshold() // 0x5A
     return true;
 }
 
-bool DalyBms::getPackMeasurements() // 0x90
+bool DalyBms::getPackMeasurements(unsigned int attempts) // 0x90
 {
-    if (!this->requestData(COMMAND::VOUT_IOUT_SOC, 1))
+    if (!this->requestData(COMMAND::VOUT_IOUT_SOC, 1, attempts))
     {
         writeLog("<BMS > Receive failed %d", VOUT_IOUT_SOC);
         clearGet();
@@ -259,6 +259,10 @@ bool DalyBms::getStatusInfo() // 0x94
         return false;
     }
 
+    if (frameBuff[0][4] < MIN_NUMBER_CELLS || frameBuff[0][4] > MAX_NUMBER_CELLS ||
+        frameBuff[0][5] > MAX_NUMBER_TEMP_SENSORS)
+        return false;
+
     get.numberOfCells = this->frameBuff[0][4];
     get.numOfTempSensors = this->frameBuff[0][5];
     get.chargeState = this->frameBuff[0][6];
@@ -280,7 +284,7 @@ bool DalyBms::getCellVoltages() // 0x95
     unsigned int cellNo = 0; // start with cell no. 1
 
     // Check to make sure we have a valid number of cells
-    if (get.numberOfCells < MIN_NUMBER_CELLS && get.numberOfCells >= MAX_NUMBER_CELLS)
+    if (get.numberOfCells < MIN_NUMBER_CELLS || get.numberOfCells > MAX_NUMBER_CELLS)
     {
         return false;
     }
@@ -341,7 +345,7 @@ bool DalyBms::getCellBalanceState() // 0x97
     int cellBit = 0;
 
     // Check to make sure we have a valid number of cells
-    if (get.numberOfCells < MIN_NUMBER_CELLS && get.numberOfCells >= MAX_NUMBER_CELLS)
+    if (get.numberOfCells < MIN_NUMBER_CELLS || get.numberOfCells > MAX_NUMBER_CELLS)
     {
         return false;
     }
@@ -620,14 +624,12 @@ void DalyBms::callback(std::function<void()> func) // callback function when fin
 // Private Functions
 //----------------------------------------------------------------------
 
-bool DalyBms::requestData(COMMAND cmdID, unsigned int frameAmount) // new function to request global data
+bool DalyBms::requestData(COMMAND cmdID, unsigned int frameAmount, unsigned int attempts) // new function to request global data
 {
     const size_t expectedLength = XFER_BUFFER_LENGTH * frameAmount;
 
-    for (uint8_t attempt = 0; attempt < BMS_REQUEST_RETRIES; attempt++)
+    for (unsigned int attempt = 0; attempt < attempts; attempt++)
     {
-        const bool lastAttempt = attempt >= (BMS_REQUEST_RETRIES - 1);
-
         // Clear out the buffers and any stale UART data before a new request.
         this->clearSerialInput();
         memset(this->my_rxFrameBuffer, 0x00, sizeof(this->my_rxFrameBuffer));
@@ -659,13 +661,30 @@ bool DalyBms::requestData(COMMAND cmdID, unsigned int frameAmount) // new functi
         //-------------------------------------------
 
         //-----------Recive Part---------------------
-        size_t rxByteNum = this->my_serialIntf->readBytes(this->my_rxFrameBuffer, expectedLength);
+        const unsigned long readStart = millis();
+        const size_t rxByteNum = this->my_serialIntf->readBytes(this->my_rxFrameBuffer, expectedLength);
+        const unsigned long readMs = millis() - readStart;
+        auto logRead = [&](const char *result, size_t offset)
+        {
+            // Show at most one frame, and never print bytes beyond a short read.
+            static const char hex[] = "0123456789ABCDEF";
+            char payload[2 * XFER_BUFFER_LENGTH + 1];
+            size_t pos = 0;
+            for (size_t j = offset; j < rxByteNum && j < offset + XFER_BUFFER_LENGTH; ++j)
+            {
+                const uint8_t b = my_rxFrameBuffer[j];
+                payload[pos++] = hex[b >> 4];
+                payload[pos++] = hex[b & 0x0F];
+            }
+            payload[pos] = '\0';
+            writeLog("<BMS > 0x%02X try %u/%u RX %u/%u %lums %s @%u %s",
+                     unsigned(cmdID), unsigned(attempt + 1), attempts,
+                     unsigned(rxByteNum), unsigned(expectedLength), readMs, result, unsigned(offset), payload);
+        };
         if (rxByteNum != expectedLength)
         {
-            if (lastAttempt)
-            {
-                writeLog("<BMS > Short read %d/%d", rxByteNum, expectedLength);
-            }
+            const size_t lastFrame = rxByteNum ? (rxByteNum - 1) / XFER_BUFFER_LENGTH : 0;
+            logRead(rxByteNum ? "Short read" : "Timeout", lastFrame * XFER_BUFFER_LENGTH);
             waitLineQuiet();
             continue;
         }
@@ -687,10 +706,7 @@ bool DalyBms::requestData(COMMAND cmdID, unsigned int frameAmount) // new functi
 
             if (rxChecksum != this->frameBuff[i][XFER_BUFFER_LENGTH - 1])
             {
-                if (lastAttempt)
-                {
-                    writeLog("<BMS > CRC FAIL");
-                }
+                logRead("CRC FAIL", i * XFER_BUFFER_LENGTH);
                 frameValid = false;
                 break;
             }
@@ -709,10 +725,7 @@ bool DalyBms::requestData(COMMAND cmdID, unsigned int frameAmount) // new functi
             }
             if (allZero)
             {
-                if (lastAttempt)
-                {
-                    writeLog("<BMS > NO DATA");
-                }
+                logRead("NO DATA", i * XFER_BUFFER_LENGTH);
                 frameValid = false;
                 break;
             }
@@ -720,19 +733,13 @@ bool DalyBms::requestData(COMMAND cmdID, unsigned int frameAmount) // new functi
             // retry) would otherwise be decoded as the answer to this command.
             if (this->frameBuff[i][0] != 0xA5 || this->frameBuff[i][2] != (uint8_t)cmdID)
             {
-                if (lastAttempt)
-                {
-                    writeLog("<BMS > Wrong frame for 0x%02X: %02X %02X %02X", (uint8_t)cmdID, this->frameBuff[i][0], this->frameBuff[i][1], this->frameBuff[i][2]);
-                }
+                logRead("Wrong frame", i * XFER_BUFFER_LENGTH);
                 frameValid = false;
                 break;
             }
             if (this->frameBuff[i][1] >= 0x20)
             {
-                if (lastAttempt)
-                {
-                    writeLog("<BMS > BMS SLEEPING");
-                }
+                logRead("BMS SLEEPING", i * XFER_BUFFER_LENGTH);
                 frameValid = false;
                 break;
             }
@@ -740,6 +747,9 @@ bool DalyBms::requestData(COMMAND cmdID, unsigned int frameAmount) // new functi
 
         if (frameValid)
         {
+            // Highlight retries and slow reads without logging every successful poll.
+            if (attempt > 0 || readMs >= 200)
+                logRead("OK", 0);
             return true;
         }
 

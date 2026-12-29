@@ -4,10 +4,10 @@ https://github.com/softwarecrash/DALY2MQTT
 */
 #include "main.h"
 
+#include "daly.h"
 #if __has_include(<DalySerial.h>)
 #include <DalySerial.h>
-#else
-#include <daly.h>
+#include <DalyAuto.h>
 #endif
 
 #include <PubSubClient.h>
@@ -46,7 +46,7 @@ WebSerial webSerial;
 #ifndef DALY_SERIAL_H
 DalyBms bms(MYPORT_RX, MYPORT_TX);
 #else
-DalySerial bms(MYPORT_RX, MYPORT_TX);
+DalyAuto bms(MYPORT_RX, MYPORT_TX);
 #endif
 
 // https://randomnerdtutorials.com/esp8266-ds18b20-temperature-sensor-web-server-with-arduino-ide/
@@ -538,14 +538,14 @@ void setup()
     if (request->hasParam("chargefet")) {
       message = request->getParam("chargefet")->value();
       writeLog("<WEBS> Webcall: charge fet to: %s", message);
-      bms.setChargeMOS((message == "1") ? true:false);
-      bms.get.chargeFetState = (message == "1") ? true:false;
+      if (bms.setChargeMOS(message == "1"))
+        bms.get.chargeFetState = message == "1";
     }
     if (request->hasParam("dischargefet")) {
       message = request->getParam("dischargefet")->value();
       writeLog("<WEBS> Webcall: discharge fet to: %s", message);
-      bms.setDischargeMOS((message == "1") ? true:false);
-      bms.get.disChargeFetState = (message == "1") ? true:false;
+      if (bms.setDischargeMOS(message == "1"))
+        bms.get.disChargeFetState = message == "1";
     }
     if (request->hasParam("soc")) {
       message = request->getParam("soc")->value();
@@ -1180,6 +1180,11 @@ void handleTemperatureChange(int deviceIndex, int32_t temperatureRAW)
 
 void writeLog(const char *format, ...)
 {
+#ifdef DALY_SERIAL_H
+  // Keep low-level driver diagnostics off both serial consoles during auto-detection and polling.
+  if (DalyAuto::isDriverLog(format))
+    return;
+#endif
   char msg[100];
   va_list args;
 
