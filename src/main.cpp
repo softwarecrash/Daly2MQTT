@@ -89,17 +89,20 @@ void saveConfigCallback()
 
 void notifyClients()
 {
-  if (!webSocketAction && ws.count() > 0)
+  // Skip clients that have not received the previous message yet, they get the next update instead. Otherwise up to
+  // WS_MAX_QUEUED_MESSAGES (8) updates pile up in the heap before the library closes the slow connection.
+  auto ready = [](const AsyncWebSocketClient &c) { return c.status() == WS_CONNECTED && c.queueLen() == 0; };
+  auto &clients = ws.getClients();
+  if (!webSocketAction && std::any_of(clients.begin(), clients.end(), ready))
   {
     size_t len = measureJson(bmsJson);
-    AsyncWebSocketMessageBuffer *buffer = ws.makeBuffer(len);
-    if (buffer)
-    {
-      // ArduinoJson only appends a terminator if there is space after the payload.
-      serializeJson(bmsJson, reinterpret_cast<char *>(buffer->get()), len);
-      if (ws.textAll(buffer) != AsyncWebSocket::DISCARDED)
-        writeLog("<WEBS> Data sent to WebSocket");
-    }
+    AsyncWebSocketSharedBuffer buffer = std::make_shared<std::vector<uint8_t>>(len); // one buffer for all clients
+    // ArduinoJson only appends a terminator if there is space after the payload.
+    serializeJson(bmsJson, reinterpret_cast<char *>(buffer->data()), len);
+    for (auto &c : clients)
+      if (ready(c))
+        c.text(buffer);
+    writeLog("<WEBS> Data sent to WebSocket");
   }
   webSocketAction = false;
 }
