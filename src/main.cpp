@@ -6,8 +6,7 @@ https://github.com/softwarecrash/DALY2MQTT
 
 #include "daly.h"
 #if __has_include(<DalySerial.h>)
-#include <DalySerial.h>
-#include <DalyAuto.h>
+#include "DalyAuto.h"
 #endif
 
 #include <PubSubClient.h>

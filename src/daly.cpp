@@ -3,7 +3,6 @@ DALY2MQTT Project
 https://github.com/softwarecrash/DALY2MQTT
 */
 #include "daly.h"
-SoftwareSerial myPort;
 extern void writeLog(const char* format, ...);
 //----------------------------------------------------------------------
 // Public Functions
@@ -13,21 +12,11 @@ DalyBms::DalyBms(int rx, int tx)
 {
     soft_rx = rx;
     soft_tx = tx;
-    this->my_serialIntf = &myPort;
 }
 
 bool DalyBms::Init()
 {
-    // Null check the serial interface
-    if (this->my_serialIntf == NULL)
-    {
-        writeLog("<BMS > ERROR: No serial peripheral specificed!");
-        get.connectionState = -3;
-        return false;
-    }
-
-    // Initialize the serial link to 9600 baud with 8 data bits and no parity bits, per the Daly BMS spec
-    this->my_serialIntf->begin(9600, SWSERIAL_8N1, soft_rx, soft_tx, false);
+    my_serialIntf = &port.begin(soft_rx, soft_tx);
     this->my_serialIntf->setTimeout(BMS_READ_TIMEOUT_MS);
 
     memset(this->my_txBuffer, 0x00, XFER_BUFFER_LENGTH);

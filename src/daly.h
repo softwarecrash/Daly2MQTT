@@ -2,7 +2,7 @@
 DALY2MQTT Project
 https://github.com/softwarecrash/DALY2MQTT
 */
-#include "SoftwareSerial.h"
+#include <BmsSerial.h>
 #include <DalyMeasurements.h>
 #ifndef DALY_BMS_UART_H
 #define DALY_BMS_UART_H
@@ -166,7 +166,7 @@ public:
      * @return True on successful aquisition, false otherwise
      */
     bool getPackMeasurements(unsigned int attempts = BMS_REQUEST_RETRIES);
-    void end() { my_serialIntf->end(); }
+    void end() { port.end(); }
 
     /**
      * @brief Gets Voltage thresholds 
@@ -331,7 +331,8 @@ private:
      * @brief Serial interface used for communication
      * @details This is set in the constructor
      */
-    SoftwareSerial *my_serialIntf;
+    BmsSerial port;
+    Stream *my_serialIntf = nullptr;
 
     /**
      * @brief Buffer used to transmit data to the BMS

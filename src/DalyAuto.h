@@ -1,5 +1,8 @@
 #pragma once
 
+#include "daly.h"
+#include <DalySerial.h>
+
 // Both drivers share the same pins. Only the selected UART may own the RX interrupt.
 class DalyAuto
 {
@@ -76,7 +79,7 @@ public:
                 schedule(Mode::ProbePrimary, 150);
             else
             {
-                primary.my_serialIntf->end();
+                primary.end();
                 fallback.Init();
                 schedule(Mode::ProbeFallback, 150);
             }
