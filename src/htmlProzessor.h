@@ -39,6 +39,8 @@ String htmlProcessor(const String &var)
         return (_settings.data.mqttJson ? "checked" : "");
     if (var == F("bms_wake"))
         return (_settings.data.wakeupEnable ? "checked" : "");
+    if (var == F("pre_hardware_rx"))
+        return (_settings.data.hardwareRx ? "checked" : "");
     if (var == F("pre_relais_enable"))
         return (_settings.data.relaisEnable ? "checked" : "");
     if (var == F("pre_relais_invert"))
