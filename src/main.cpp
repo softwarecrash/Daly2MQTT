@@ -336,6 +336,7 @@ void setup()
   resetCounter(true);
 
   _settings.load();
+  BmsSerial::useHardwareRx = _settings.data.hardwareRx;
   haAutoDiscTrigger = _settings.data.haDiscovery;
   pinMode(WAKEUP_PIN, OUTPUT);
   digitalWrite(WAKEUP_PIN, _settings.data.wakeupEnable);
@@ -516,6 +517,7 @@ void setup()
       strncpy(_settings.data.staticDNS, request->arg("post_staticDNS").c_str(), 16);
       _settings.data.mqttJson = (request->arg("post_mqttjson") == "true") ? true : false;
       _settings.data.wakeupEnable = (request->arg("post_wakeupenable") == "true") ? true : false;
+      _settings.data.hardwareRx = (request->arg("post_hardwarerx") == "true") ? 1 : 0;
       _settings.data.relaisEnable = (request->arg("post_relaisenable") == "true") ? true : false;
       _settings.data.relaisInvert = (request->arg("post_relaisinvert") == "true") ? true : false;
       _settings.data.relaisFailsafe = (request->arg("post_relaisfailsafe") == "true") ? true : false;

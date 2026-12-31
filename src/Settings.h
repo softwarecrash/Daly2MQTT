@@ -43,6 +43,7 @@ public:
     char staticGW[16];        // static gateway
     char staticSN[16];        // static subnet mask
     char staticDNS[16];       // static DNS
+    byte hardwareRx;          // receive BMS data with the hardware UART | 1 - on, everything else - off (never written flash reads 255)
   } data;
 
   void load()
@@ -179,6 +180,10 @@ private:
     {
       strcpy(data.staticDNS, "");
     }
+    if (data.hardwareRx != 1)
+    {
+      data.hardwareRx = 0;
+    }
   }
   void coVersCheck()
   {
@@ -211,6 +216,7 @@ private:
       strcpy(data.staticGW, "");
       strcpy(data.staticSN, "");
       strcpy(data.staticDNS, "");
+      data.hardwareRx = 0;
       save();
       load();
     }
